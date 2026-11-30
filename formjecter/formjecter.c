@@ -1,6 +1,9 @@
 // formjecter: puts values from forms into lines of other programs' config files. Reads
-// ~/.config/formjecter/formjecter.conf, written from the built-in one when missing, applies every
-// inject form once and exits; 1 when any form was not applied.
+// ~/.config/formjecter/formjecter.conf, else its built-in one, applies every inject form once and
+// exits; 1 when any form was not applied. --install and --uninstall are shaped like sc2's.
+#include <errno.h>
+#include <fcntl.h>
+#include <ftw.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -18,8 +21,12 @@
 
 EMBED(built_in_config, "formjecter.conf");
 
-// The whole file, \0 ended; 0 when it cannot be read.
-static char *file_load(const char *path) {
+static const char config_path[] = "~/.config/formjecter/formjecter.conf";
+static const char binaries_path[] = "~/.local/bin";
+static const char binary_path[] = "~/.local/bin/formjecter";
+
+// The whole file, \0 ended, its length without the \0 in length; 0 when it cannot be read.
+static char *file_load(const char *path, size_t *length) {
     FILE *stream = fopen(path, "rb");
     if (!stream)
         return nullptr;
@@ -28,6 +35,7 @@ static char *file_load(const char *path) {
     if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) >= 0 && fseek(stream, 0, SEEK_SET) == 0 &&
         (text = malloc(size + 1)) && fread(text, 1, size, stream) == (size_t)size) {
         text[size] = '\0';
+        *length = (size_t)size;
     } else {
         free(text);
         text = nullptr;
@@ -46,19 +54,28 @@ static void folders_make(const char *path) {
     }
 }
 
-// Through a file beside it, so no reader sees half of it.
-static bool file_replace(const char *path, const char *text, mode_t mode) {
-    char temporary[PATH_MAX];
-    if (snprintf(temporary, sizeof temporary, "%s.formjecter", path) >= (int)sizeof temporary)
+// Staged beside path, synced and renamed over it, so no reader sees half of it and a running copy
+// keeps its old file.
+static bool file_replace(const char *path, const char *bytes, size_t length, mode_t mode) {
+    char staged[PATH_MAX];
+    if (snprintf(staged, sizeof staged, "%s.XXXXXX", path) >= (int)sizeof staged)
         return false;
-    FILE *stream = fopen(temporary, "w");
-    if (!stream)
+    int descriptor = mkostemp(staged, O_CLOEXEC);
+    if (descriptor < 0)
         return false;
-    bool written = fputs(text, stream) != EOF;
-    written = fclose(stream) == 0 && written;
-    if (written && chmod(temporary, mode) == 0 && rename(temporary, path) == 0)
+    size_t written = 0;
+    while (written < length) {
+        ssize_t count = write(descriptor, bytes + written, length - written);
+        if (count > 0)
+            written += (size_t)count;
+        else if (count == 0 || errno != EINTR)
+            break;
+    }
+    bool filled = written == length && fchmod(descriptor, mode) == 0 && fsync(descriptor) == 0;
+    filled = close(descriptor) == 0 && filled;
+    if (filled && rename(staged, path) == 0)
         return true;
-    remove(temporary);
+    unlink(staged);
     return false;
 }
 
@@ -121,6 +138,7 @@ static bool inject(forms_file *config, const forms_value *form) {
     char        path[PATH_MAX], real[PATH_MAX];
     struct stat status;
     char       *text = nullptr;
+    size_t      length;
     if (!forms_path(file, path, sizeof path)) {
         printf("formjecter: %s: :file needs a full path or ~/\n", file);
         return false;
@@ -129,7 +147,7 @@ static bool inject(forms_file *config, const forms_value *form) {
         printf("formjecter: %s: no such file, so nothing to inject into\n", file);
         return false;
     }
-    if (!realpath(path, real) || stat(real, &status) != 0 || !(text = file_load(real))) {
+    if (!realpath(path, real) || stat(real, &status) != 0 || !(text = file_load(real, &length))) {
         printf("formjecter: %s: cannot read it\n", file);
         return false;
     }
@@ -144,7 +162,7 @@ static bool inject(forms_file *config, const forms_value *form) {
     if (!matched) {
         printf("formjecter: %s: no line like %s, so it is left as it is\n", file, line);
         applied = false;
-    } else if (strcmp(injected, text) != 0 && !file_replace(real, injected, status.st_mode & 07777)) {
+    } else if (strcmp(injected, text) != 0 && !file_replace(real, injected, injected_size, status.st_mode & 07777)) {
         printf("formjecter: %s: cannot write it\n", file);
         applied = false;
     }
@@ -153,22 +171,94 @@ static bool inject(forms_file *config, const forms_value *form) {
     return applied;
 }
 
-int main(void) {
+static bool expand(const char *path, char expanded[PATH_MAX]) {
+    if (forms_path(path, expanded, PATH_MAX))
+        return true;
+    printf("formjecter: %s does not expand; is $HOME set?\n", path);
+    return false;
+}
+
+static bool on_path(const char *folder) {
+    const char *entry = getenv("PATH");
+    size_t      length = strlen(folder);
+    while (entry && *entry) {
+        if (strncmp(entry, folder, length) == 0 && (entry[length] == ':' || entry[length] == '\0'))
+            return true;
+        entry = strchr(entry, ':');
+        entry = entry ? entry + 1 : nullptr;
+    }
+    return false;
+}
+
+// The binary into ~/.local/bin, and the built-in config where none is; one there is the user's and stays.
+static int install(void) {
+    char binaries[PATH_MAX], target[PATH_MAX], running[PATH_MAX], config[PATH_MAX];
+    if (!expand(binaries_path, binaries) || !expand(binary_path, target) || !expand(config_path, config))
+        return 1;
+    folders_make(target);
+    if (!realpath("/proc/self/exe", running) || strcmp(running, target) != 0) {
+        size_t length;
+        char  *bytes = file_load("/proc/self/exe", &length);
+        bool   published = bytes && file_replace(target, bytes, length, 0755);
+        free(bytes);
+        if (!published) {
+            printf("formjecter: cannot write %s\n", target);
+            return 1;
+        }
+    }
+    printf("  %s\n", target);
+    if (access(config, F_OK) != 0) {
+        folders_make(config);
+        if (!file_replace(config, built_in_config, strlen(built_in_config), 0644)) {
+            printf("formjecter: cannot write %s\n", config);
+            return 1;
+        }
+        printf("  %s\n", config);
+    }
+    if (!on_path(binaries))
+        printf("  %s is not on your PATH. Add it:\n    export PATH=\"%s:$PATH\"\n", binaries, binaries);
+    printf("installed. Run it as: formjecter\n");
+    return 0;
+}
+
+static int entry_remove(const char *path, const struct stat *status, int kind, struct FTW *walk) {
+    (void)status, (void)kind, (void)walk;
+    return remove(path);
+}
+
+// The binary and the config folder, which is the user's but formjecter's alone.
+static int uninstall(void) {
+    static const char *const owned[] = {binary_path, "~/.config/formjecter"};
     char path[PATH_MAX];
-    if (!forms_path("~/.config/formjecter/formjecter.conf", path, sizeof path)) {
-        printf("formjecter: no HOME, so no config\n");
+    int  removed = 0, failed = 0;
+    for (size_t index = 0; index < sizeof owned / sizeof owned[0]; index++) {
+        struct stat status;
+        if (!expand(owned[index], path))
+            return 1;
+        if (lstat(path, &status) != 0)
+            continue;
+        if (S_ISDIR(status.st_mode) ? nftw(path, entry_remove, 16, FTW_DEPTH | FTW_PHYS) : unlink(path)) {
+            printf("  cannot remove %s\n", path);
+            failed++;
+            continue;
+        }
+        printf("  removed %s\n", path);
+        removed++;
+    }
+    if (failed) {
+        printf("uninstall left files it had no rights to remove.\n");
         return 1;
     }
-    if (access(path, F_OK) != 0) {
-        folders_make(path);
-        FILE *stream = fopen(path, "w");
-        if (!stream || fputs(built_in_config, stream) == EOF)
-            printf("formjecter: cannot write %s\n", path);
-        if (stream)
-            fclose(stream);
-    }
+    printf(removed ? "uninstalled.\n" : "nothing of formjecter is here to remove.\n");
+    return 0;
+}
 
-    forms_file *config = forms_read(path);
+static int apply(void) {
+    char path[PATH_MAX];
+    if (!expand(config_path, path))
+        return 1;
+    forms_file *config = access(path, F_OK) == 0 ? forms_read(path)
+                                                 : forms_read_text("the built-in formjecter.conf", built_in_config);
     if (!config)
         return 1;
     bool applied = true;
@@ -189,4 +279,16 @@ int main(void) {
     }
     forms_close(config);
     return applied ? 0 : 1;
+}
+
+int main(int argument_count, char **arguments) {
+    if (argument_count == 2 && strcmp(arguments[1], "--install") == 0)
+        return install();
+    if (argument_count == 2 && strcmp(arguments[1], "--uninstall") == 0)
+        return uninstall();
+    if (argument_count != 1) {
+        printf("usage: formjecter [--install | --uninstall]\n");
+        return 1;
+    }
+    return apply();
 }

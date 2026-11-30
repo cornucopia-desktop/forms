@@ -1,5 +1,6 @@
 #!/bin/sh
-# formjecter: with no config it writes its built-in one to the config home; an inject form puts a
+# formjecter: --install writes the binary and its built-in config, never over the user's, and
+# --uninstall takes both away; with no config it applies the built-in one and writes nothing. An inject form puts a
 # value from another forms file, times :times or as it is, into each matching line of a program's
 # config and leaves the rest; a file with no such line, or a product that is no finite number, is
 # left as it is, and that is said. Builds formjecter first.
@@ -29,8 +30,21 @@ write() {
 }
 
 run >/dev/null
-check '[ -f "$config/formjecter/formjecter.conf" ]' \
-	"with no config, formjecter writes its built-in formjecter.conf to the config home"
+check '[ ! -e "$config/formjecter" ]' "with no config, formjecter applies its built-in one and writes nothing"
+
+installed() {
+	HOME=$home XDG_CONFIG_HOME=$config "$formjecter" "$1" >/dev/null || true
+}
+installed --install
+check '[ -x "$home/.local/bin/formjecter" ] && cmp -s "$formjecter" "$home/.local/bin/formjecter" && grep -q "formjecter --install" "$config/formjecter/formjecter.conf"' \
+	"--install writes the binary to ~/.local/bin and the built-in config to the config home"
+write "$config/formjecter/formjecter.conf" '; mine
+'
+installed --install
+check '[ "$(cat "$config/formjecter/formjecter.conf")" = "; mine" ]' "--install leaves a config that is there as it is"
+installed --uninstall
+check '[ ! -e "$home/.local/bin/formjecter" ] && [ ! -e "$config/formjecter" ]' \
+	"--uninstall removes the binary and the config folder"
 
 write "$config/desktop/look.conf" '(look :cells 20 :theme "/x/nord.yaml")
 '
