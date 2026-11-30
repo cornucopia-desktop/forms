@@ -81,3 +81,7 @@ when any form was not applied.
 
 Each line in `foot.ini` that starts with `font=monospace:pixelsize=` gets the size times 2 where
 the `$` is. Run it at login, before the programs it writes for.
+
+## License
+
+GPLv3, in `LICENSE`.
