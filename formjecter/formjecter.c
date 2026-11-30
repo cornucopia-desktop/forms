@@ -20,6 +20,8 @@
     extern const char NAME[]
 
 EMBED(built_in_config, "formjecter.conf");
+EMBED(notices, "build/NOTICES");  // build.sh writes it
+EMBED(readme, "../README.md");
 
 static const char config_path[] = "~/.config/formjecter/formjecter.conf";
 static const char binaries_path[] = "~/.local/bin";
@@ -286,8 +288,12 @@ int main(int argument_count, char **arguments) {
         return install();
     if (argument_count == 2 && strcmp(arguments[1], "--uninstall") == 0)
         return uninstall();
+    if (argument_count == 2 && strcmp(arguments[1], "--license") == 0)
+        return fputs(notices, stdout) == EOF;
+    if (argument_count == 2 && strcmp(arguments[1], "--readme") == 0)
+        return fputs(readme, stdout) == EOF;
     if (argument_count != 1) {
-        printf("usage: formjecter [--install | --uninstall]\n");
+        printf("usage: formjecter [--install | --uninstall | --license | --readme]\n");
         return 1;
     }
     return apply();
