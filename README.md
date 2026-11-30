@@ -67,6 +67,7 @@ files, so a program can watch them all. `src/forms.odin` binds the same calls fo
 ## formjecter
 
     formjecter/build.sh     # build/formjecter
+    formjecter/tests/run.sh # tests
 
 It reads `~/.config/formjecter/formjecter.conf`, applies each `inject` form once and exits. On the
 first run it writes that file from the built-in config, which explains every key. It exits with 1
