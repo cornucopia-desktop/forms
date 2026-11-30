@@ -189,9 +189,12 @@ static bool value_read(Reader *reader, forms_value *value) {
 }
 
 bool forms_path(const char *path, char *expanded, size_t size) {
+    // XDG base folders with a HOME default; a variable that is not a full path counts as unset.
     static const struct { const char *folder, *variable; } homes[] = {
         {"/.config", "XDG_CONFIG_HOME"},
         {"/.local/share", "XDG_DATA_HOME"},
+        {"/.local/state", "XDG_STATE_HOME"},
+        {"/.cache", "XDG_CACHE_HOME"},
     };
     const char *base = "", *rest = path;
     if (path[0] != '/') {
@@ -205,9 +208,10 @@ bool forms_path(const char *path, char *expanded, size_t size) {
             if (home && home[0] == '/' && strncmp(rest, homes[index].folder, length) == 0 && rest[length] == '/') {
                 base = home;
                 rest += length;
+                break;
             }
         }
-        if (!base)
+        if (!base || base[0] != '/')
             return false;
     }
     int length = snprintf(expanded, size, "%s%s", base, rest);
@@ -340,8 +344,13 @@ static void froms_splice(forms_file *file, Source *source) {
 
 forms_file *forms_read(const char *path) {
     forms_file *file = calloc(1, sizeof *file);
-    if (file)
-        source_read(file, path);
+    if (!file)
+        return nullptr;
+    const char *full = path[0] == '~' ? path_expand(file, path) : path;
+    if (full)
+        source_read(file, full);
+    else
+        problem_set(file, path, 0, "a ~ path needs ~/ and a full HOME");
     return file;
 }
 

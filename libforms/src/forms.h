@@ -4,9 +4,9 @@
 // A value may be (from "PATH" :key): the value of :key in the first form of PATH that has one.
 // A form (from "PATH" :kind) is every form of that kind in PATH, in its place:
 //     (from "~/.config/fig/actions.conf" :action)
-// PATH is full or starts with ~/; ~/.config/ is $XDG_CONFIG_HOME and ~/.local/share/ is
-// $XDG_DATA_HOME, when set. A file that is not there holds no forms and is no problem, so a from
-// naming one is a missing value, or no forms.
+// PATH is full or starts with ~/. ~/.config/, ~/.local/share/, ~/.local/state/ and ~/.cache/ are
+// $XDG_CONFIG_HOME, $XDG_DATA_HOME, $XDG_STATE_HOME and $XDG_CACHE_HOME, when set. A file that is
+// not there holds no forms and is no problem, so a from naming one is a missing value, or no forms.
 #ifndef FORMS_H
 #define FORMS_H
 
@@ -32,7 +32,7 @@ struct forms_value {
 typedef struct forms_file forms_file;
 
 // Always returns a file, 0 only when out of memory; what it could not read is in forms_problem.
-forms_file        *forms_read(const char *path);
+forms_file        *forms_read(const char *path);  // a ~/ path as forms_path takes it; any other as it is
 forms_file        *forms_read_text(const char *name, const char *text);  // text in place of a file; name stands for its path
 forms_file        *forms_read_text_at(const char *name, const char *text, int32_t line);  // text that starts at line of name
 const forms_value *forms_all(const forms_file *file);  // a list of every form
