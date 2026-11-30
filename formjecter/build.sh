@@ -4,4 +4,4 @@ set -eu
 cd "$(dirname "$0")"
 libs=..
 mkdir -p build
-${CC:-clang} -std=c23 -D_GNU_SOURCE -O2 -Wall -Wextra -I$libs/libforms/src src/formjecter.c $libs/libforms/src/forms.c -o build/formjecter
+${CC:-clang} -std=c23 -D_GNU_SOURCE -O2 -Wall -Wextra -I$libs/libforms/src formjecter.c $libs/libforms/src/forms.c -o build/formjecter

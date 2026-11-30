@@ -16,7 +16,7 @@
             ".previous\n");                                                                       \
     extern const char NAME[]
 
-EMBED(built_in_config, "src/formjecter.conf");
+EMBED(built_in_config, "formjecter.conf");
 
 // The whole file, \0 ended; 0 when it cannot be read.
 static char *file_load(const char *path) {
