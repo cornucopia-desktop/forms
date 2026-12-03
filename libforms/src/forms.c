@@ -397,6 +397,7 @@ static const forms_value *first_field(const forms_value *all, const char *key) {
 }
 
 // value, or the value its from names, through as many from as it takes.
+// (hole forms-nested-from :tags libforms :sev gap) a from's path must be text; it should also take a from, (from (from "~/.config/cornucopia/global.conf" :theme) :base00), with each file it reads listed for the watch.
 static const forms_value *from_follow(forms_file *file, const forms_value *value) {
     for (int depth = 0; value && strcmp(forms_kind(value), "from") == 0; depth++) {
         const forms_value *items = value->items;

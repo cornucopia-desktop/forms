@@ -173,6 +173,14 @@ static bool inject(forms_file *config, const forms_value *form) {
     return applied;
 }
 
+// (hole formjecter-gsetting :tags formjecter :sev gap) (gsetting :schema :key :value) is not built: GTK4 and libadwaita on Wayland take icon-theme, cursor-theme and color-scheme from gsettings through the settings portal, and dconf is binary, so no inject reaches them; set it with gio's C API, no shell.
+static bool gsetting(forms_file *config, const forms_value *form) {
+    (void)config;
+    (void)form;
+    printf("formjecter: gsetting forms are not built yet\n");
+    return false;
+}
+
 static bool expand(const char *path, char expanded[PATH_MAX]) {
     if (forms_path(path, expanded, PATH_MAX))
         return true;
@@ -273,6 +281,8 @@ static int apply(void) {
             const forms_value *form = &forms->items[index];
             if (strcmp(forms_kind(form), "inject") == 0) {
                 applied = inject(config, form) && applied;
+            } else if (strcmp(forms_kind(form), "gsetting") == 0) {
+                applied = gsetting(config, form) && applied;
             } else {
                 printf("formjecter: no kind %s\n", forms_kind(form));
                 applied = false;
