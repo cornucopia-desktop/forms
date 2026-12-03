@@ -60,8 +60,9 @@ forms_integer(forms_find(file, "size"), 6, 72, &size);  // size stays 12 when it
 forms_close(file);
 ```
 
-`forms_read` expands a `~/` path the same way `from` does. Any other path is read as given,
-relative too. `forms_source` lists every file a read touched, by full path and with the `from`
+`forms_read` expands a `~/` path the same way `from` does, and takes a relative one from the working
+folder. A `from` path that is neither full nor `~/` is taken from the folder of the file it sits in,
+so a folder of forms files can move. `forms_source` lists every file a read touched, by full path and with the `from`
 files, so a program can watch them all. `src/forms.odin` binds the same calls for Odin, without the `forms_` prefix.
 
 ## formjecter

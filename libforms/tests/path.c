@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "forms.h"
 
@@ -129,6 +131,72 @@ static void test_read(const char *folder) {
     remove(path);
 }
 
+static void file_write(const char *folder, const char *name, const char *text) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    FILE *stream = fopen(path, "w");
+    if (stream) {
+        fputs(text, stream);
+        fclose(stream);
+    }
+    check(stream, name);
+}
+
+static const char *field_text(forms_file *file, const char *kind, const char *key) {
+    const forms_value *all = forms_all(file);
+    for (uint32_t index = 0; index < all->length; index++)
+        if (strcmp(forms_kind(&all->items[index]), kind) == 0)
+            return forms_field_text(file, &all->items[index], key);
+    return "";
+}
+
+// A relative from is taken from the folder of the file it sits in, wherever that file was read from.
+static void test_relative(const char *folder) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/car", folder);
+    mkdir(path, 0700);
+    snprintf(path, sizeof path, "%s/car/parts", folder);
+    mkdir(path, 0700);
+    file_write(folder, "car/gravel.forms", "(from \"parts/car.forms\" :body)\n(look :grip (from \"parts/tyre.forms\" :grip))\n");
+    file_write(folder, "car/parts/car.forms", "(body :mass 1400 :tyre (from \"tyre.forms\" :grip))\n");
+    file_write(folder, "car/parts/tyre.forms", "(tyre :grip 0.9)\n");
+
+    snprintf(path, sizeof path, "%s/car/gravel.forms", folder);
+    forms_file *file = forms_read(path);
+    check(!forms_problem(file), "relative froms read with no problem");
+    check(strcmp(field_text(file, "body", "mass"), "1400") == 0, "a relative form from is from the file's folder");
+    check(strcmp(field_text(file, "body", "tyre"), "0.9") == 0, "a spliced file's relative from is from its own folder");
+    check(strcmp(field_text(file, "look", "grip"), "0.9") == 0, "a relative value from is from the file's folder");
+    forms_close(file);
+
+    char working[512];
+    check(getcwd(working, sizeof working) && chdir(folder) == 0, "cannot enter the test folder");
+    file = forms_read("car/gravel.forms");
+    check(!forms_problem(file) && strcmp(field_text(file, "body", "tyre"), "0.9") == 0,
+          "a relative top path is from the working folder, and its froms from its own");
+    forms_close(file);
+    check(chdir(working) == 0, "cannot leave the test folder");
+
+    file = forms_read_text("gravel.forms", "(from \"car.forms\" :body)");
+    check(forms_problem(file) != nullptr, "a relative from in text with no full name is a problem");
+    forms_close(file);
+
+    file = forms_read_text(path, "(look :grip (from \"parts/missing.forms\" :grip))");
+    check(!forms_problem(file) && strcmp(field_text(file, "look", "grip"), "") == 0, "a relative from to a missing file is a missing value");
+    forms_close(file);
+
+    snprintf(path, sizeof path, "%s/car/parts/tyre.forms", folder);
+    remove(path);
+    snprintf(path, sizeof path, "%s/car/parts/car.forms", folder);
+    remove(path);
+    snprintf(path, sizeof path, "%s/car/gravel.forms", folder);
+    remove(path);
+    snprintf(path, sizeof path, "%s/car/parts", folder);
+    rmdir(path);
+    snprintf(path, sizeof path, "%s/car", folder);
+    rmdir(path);
+}
+
 int main(int count, char **arguments) {
     if (count != 2) {
         printf("usage: path FOLDER\n");
@@ -139,6 +207,7 @@ int main(int count, char **arguments) {
     test_no_home();
     test_size();
     test_read(arguments[1]);
+    test_relative(arguments[1]);
     if (failures)
         printf("%d failed\n", failures);
     else

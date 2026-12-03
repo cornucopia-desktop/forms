@@ -4,7 +4,7 @@
 // A value may be (from "PATH" :key): the value of :key in the first form of PATH that has one.
 // A form (from "PATH" :kind) is every form of that kind in PATH, in its place:
 //     (from "~/.config/fig/actions.conf" :action)
-// PATH is full or starts with ~/. ~/.config/, ~/.local/share/, ~/.local/state/ and ~/.cache/ are
+// PATH is full, starts with ~/, or is relative to the folder of the file the from sits in. ~/.config/, ~/.local/share/, ~/.local/state/ and ~/.cache/ are
 // $XDG_CONFIG_HOME, $XDG_DATA_HOME, $XDG_STATE_HOME and $XDG_CACHE_HOME, when set. A file that is
 // not there holds no forms and is no problem, so a from naming one is a missing value, or no forms.
 #ifndef FORMS_H
@@ -32,7 +32,7 @@ struct forms_value {
 typedef struct forms_file forms_file;
 
 // Always returns a file, 0 only when out of memory; what it could not read is in forms_problem.
-forms_file        *forms_read(const char *path);  // a ~/ path as forms_path takes it; any other as it is
+forms_file        *forms_read(const char *path);  // a ~/ path as forms_path takes it; a relative one from the working folder
 forms_file        *forms_read_text(const char *name, const char *text);  // text in place of a file; name stands for its path
 forms_file        *forms_read_text_at(const char *name, const char *text, int32_t line);  // text that starts at line of name
 const forms_value *forms_all(const forms_file *file);  // a list of every form
@@ -49,7 +49,7 @@ const char        *forms_source(const forms_file *file, uint32_t index);  // the
 bool               forms_decimal(const forms_value *value, double *number);  // a finite one
 bool               forms_integer(const forms_value *value, int64_t low, int64_t high, int64_t *number);  // a whole one, false outside low to high
 bool               forms_integer_clamped(const forms_value *value, int64_t low, int64_t high, int64_t *number);  // a whole one, the nearer end outside low to high
-// PATH as from takes it, full; false when it is neither full nor ~/, or does not fit in size.
+// A full or ~/ PATH, full; false when it is neither, or does not fit in size. A from's relative PATH is made full from its file's folder before.
 bool               forms_path(const char *path, char *expanded, size_t size);
 void               forms_close(forms_file *file);
 

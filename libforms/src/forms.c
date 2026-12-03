@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "forms.h"
 
@@ -256,12 +257,41 @@ static Source *source_add(forms_file *file, const char *path) {
 
 static void froms_splice(forms_file *file, Source *source);
 
+// A from's relative PATH is from the folder of the file it sits in; it is made full here, where that file is known.
+static void froms_anchor(forms_file *file, const char *within, forms_value *value) {
+    if (value->type != FORMS_LIST)
+        return;
+    forms_value *items = value->items;
+    if (strcmp(forms_kind(value), "from") == 0 && value->length == 3 && items[1].type == FORMS_TEXT &&
+        items[1].text[0] != '/' && items[1].text[0] != '~') {
+        const char *slash = strrchr(within, '/');
+        if (within[0] != '/' || !slash) {
+            problem_set(file, within, value->line, "a relative from needs its file's full path");
+            return;
+        }
+        size_t folder = slash - within + 1, length = folder + items[1].length;
+        char  *full = take(file, length + 1);
+        if (!full) {
+            problem_set(file, within, value->line, "out of memory");
+            return;
+        }
+        memcpy(full, within, folder);
+        memcpy(full + folder, items[1].text, items[1].length + 1);
+        items[1].text = full;
+        items[1].length = length;
+    }
+    for (uint32_t index = 0; index < value->length; index++)
+        froms_anchor(file, within, &items[index]);
+}
+
 static void source_parse(forms_file *file, Source *source, const char *bytes, size_t length, int32_t line) {
     Reader reader = {.file = file, .path = source->path, .at = bytes, .end = bytes + length, .line = line};
-    if (items_read(&reader, 0, &source->all))
+    if (items_read(&reader, 0, &source->all)) {
+        froms_anchor(file, source->path, &source->all);
         froms_splice(file, source);
-    else
+    } else {
         source->all = (forms_value){.type = FORMS_LIST};
+    }
 }
 
 // The source at path, read once and listed even when it cannot be read, so a watch covers it.
@@ -307,7 +337,7 @@ static const forms_value *from_file_forms(forms_file *file, const char *within, 
     }
     char *expanded = path_expand(file, items[1].text);
     if (!expanded) {
-        problem_set(file, items[1].text, 0, "from takes a full path or ~/");
+        problem_set(file, items[1].text, 0, "from takes a path, full, relative or ~/");
         return nullptr;
     }
     const Source *source = source_read(file, expanded);
@@ -346,11 +376,25 @@ forms_file *forms_read(const char *path) {
     forms_file *file = calloc(1, sizeof *file);
     if (!file)
         return nullptr;
-    const char *full = path[0] == '~' ? path_expand(file, path) : path;
-    if (full)
+    if (path[0] == '~') {
+        const char *full = path_expand(file, path);
+        if (full)
+            source_read(file, full);
+        else
+            problem_set(file, path, 0, "a ~ path needs ~/ and a full HOME");
+        return file;
+    }
+    if (path[0] == '/') {
+        source_read(file, path);
+        return file;
+    }
+    // relative to the working folder, made full so a relative from inside has a folder to start from
+    char folder[PATH_MAX], full[PATH_MAX];
+    int  length = getcwd(folder, sizeof folder) ? snprintf(full, sizeof full, "%s/%s", folder, path) : -1;
+    if (length >= 0 && (size_t)length < sizeof full)
         source_read(file, full);
     else
-        problem_set(file, path, 0, "a ~ path needs ~/ and a full HOME");
+        problem_set(file, path, 0, "the working folder cannot be read, or the path is too long");
     return file;
 }
 
@@ -412,7 +456,7 @@ static const forms_value *from_follow(forms_file *file, const forms_value *value
         }
         char *expanded = path_expand(file, path);
         if (!expanded) {
-            problem_set(file, path, 0, "from takes a full path or ~/");
+            problem_set(file, path, 0, "from takes a path, full, relative or ~/");
             return nullptr;
         }
         const Source *source = source_read(file, expanded);
