@@ -1,7 +1,11 @@
 // Binding for forms.h.
 package forms
 
-foreign import library "../build/libforms.a"
+when ODIN_OS == .Windows {
+	foreign import library "../build/forms.lib"
+} else {
+	foreign import library "../build/libforms.a"
+}
 
 SYMBOL :: 0
 TEXT :: 1

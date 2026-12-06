@@ -39,7 +39,7 @@ its own default.
 
 ## libforms
 
-    libforms/build.sh       # build/libforms.a
+    libforms/build.sh       # build/libforms.a, build/forms.lib on Windows
     libforms/tests/run.sh   # tests
 
 ```c

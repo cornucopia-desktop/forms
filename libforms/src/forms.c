@@ -7,9 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "forms.h"
+#include "system.h"
 
 enum { FROM_DEPTH = 4, PROBLEM_CAPACITY = 512, BLOCK_CAPACITY = 16384 };
 
@@ -198,7 +198,7 @@ bool forms_path(const char *path, char *expanded, size_t size) {
         {"/.cache", "XDG_CACHE_HOME"},
     };
     const char *base = "", *rest = path;
-    if (path[0] != '/') {
+    if (!system_path_full(path)) {
         if (path[0] != '~' || path[1] != '/')
             return false;
         base = getenv("HOME");
@@ -206,13 +206,13 @@ bool forms_path(const char *path, char *expanded, size_t size) {
         for (size_t index = 0; index < sizeof homes / sizeof homes[0]; index++) {
             const char *home = getenv(homes[index].variable);
             size_t      length = strlen(homes[index].folder);
-            if (home && home[0] == '/' && strncmp(rest, homes[index].folder, length) == 0 && rest[length] == '/') {
+            if (home && system_path_full(home) && strncmp(rest, homes[index].folder, length) == 0 && rest[length] == '/') {
                 base = home;
                 rest += length;
                 break;
             }
         }
-        if (!base || base[0] != '/')
+        if (!base || !system_path_full(base))
             return false;
     }
     int length = snprintf(expanded, size, "%s%s", base, rest);
@@ -220,7 +220,7 @@ bool forms_path(const char *path, char *expanded, size_t size) {
 }
 
 static char *path_expand(forms_file *file, const char *path) {
-    char expanded[PATH_MAX];
+    char expanded[SYSTEM_PATH_MAX];
     return forms_path(path, expanded, sizeof expanded) ? text_copy(file, expanded, strlen(expanded)) : nullptr;
 }
 
@@ -263,9 +263,9 @@ static void froms_anchor(forms_file *file, const char *within, forms_value *valu
         return;
     forms_value *items = value->items;
     if (strcmp(forms_kind(value), "from") == 0 && value->length == 3 && items[1].type == FORMS_TEXT &&
-        items[1].text[0] != '/' && items[1].text[0] != '~') {
-        const char *slash = strrchr(within, '/');
-        if (within[0] != '/' || !slash) {
+        !system_path_full(items[1].text) && items[1].text[0] != '~') {
+        const char *slash = system_folder_end(within);
+        if (!system_path_full(within) || !slash) {
             problem_set(file, within, value->line, "a relative from needs its file's full path");
             return;
         }
@@ -384,13 +384,13 @@ forms_file *forms_read(const char *path) {
             problem_set(file, path, 0, "a ~ path needs ~/ and a full HOME");
         return file;
     }
-    if (path[0] == '/') {
+    if (system_path_full(path)) {
         source_read(file, path);
         return file;
     }
     // relative to the working folder, made full so a relative from inside has a folder to start from
-    char folder[PATH_MAX], full[PATH_MAX];
-    int  length = getcwd(folder, sizeof folder) ? snprintf(full, sizeof full, "%s/%s", folder, path) : -1;
+    char folder[SYSTEM_PATH_MAX], full[SYSTEM_PATH_MAX];
+    int  length = system_working_folder(folder, sizeof folder) ? snprintf(full, sizeof full, "%s/%s", folder, path) : -1;
     if (length >= 0 && (size_t)length < sizeof full)
         source_read(file, full);
     else
